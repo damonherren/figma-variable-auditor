@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Variable Auditor</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: Inter, -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 12px;
+    color: #1e1e1e;
+    background: #fff;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  /* ── Header ── */
+  .header {
+    padding: 12px 16px;
+    border-bottom: 1px solid #eee;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+  .header h2 { font-size: 13px; font-weight: 600; }
+
+  .header-actions { display: flex; gap: 8px; align-items: center; }
+
+  button {
+    padding: 6px 14px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    border: none;
+    transition: background 0.15s;
+  }
+  .btn-scan { background: #18a0fb; color: #fff; }
+  .btn-scan:hover { background: #0d8de3; }
+  .btn-scan:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-close { background: #f0f0f0; color: #444; }
+  .btn-close:hover { background: #e0e0e0; }
+
+  /* ── States ── */
+  .state {
+    display: none;
+    flex: 1;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .state.visible { display: flex; }
+
+  /* Empty state */
+  .empty-state {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    color: #888;
+    padding: 32px;
+    text-align: center;
+  }
+  .empty-state .icon { font-size: 32px; }
+  .empty-state .hint { font-size: 11px; color: #aaa; }
+
+  /* Loading */
+  .loading-state {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    color: #888;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .spinner {
+    width: 16px; height: 16px;
+    border: 2px solid #ddd;
+    border-top-color: #18a0fb;
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+  }
+
+  /* Error state */
+  .error-state {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    color: #c0392b;
+    font-size: 11px;
+    text-align: center;
+  }
+
+  /* ── Summary bar ── */
+  .summary {
+    padding: 10px 16px;
+    border-bottom: 1px solid #eee;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+  .summary-total {
+    font-size: 12px;
+    font-weight: 600;
+    color: #1e1e1e;
+    margin-right: 4px;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 12px;
+    font-size: 11px;
+    font-weight: 500;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: opacity 0.15s;
+    user-select: none;
+  }
+  .chip:hover { opacity: 0.8; }
+  .chip.active { border-color: currentColor; }
+  .chip-color     { background: #fff0ee; color: #e74c3c; }
+  .chip-typography{ background: #f0f4ff; color: #3b5bdb; }
+  .chip-radius    { background: #f0fff4; color: #2ecc71; color: #1a9e56; }
+  .chip-spacing   { background: #fff8e6; color: #8a6100; }
+  .chip-opacity   { background: #f5f0ff; color: #7c3aed; }
+  .chip-stroke    { background: #f0f8ff; color: #0077cc; }
+
+  /* ── Results list ── */
+  .results { flex: 1; overflow-y: auto; padding-bottom: 8px; }
+
+  .category-header {
+    position: sticky;
+    top: 0;
+    background: #f7f7f7;
+    border-bottom: 1px solid #eee;
+    padding: 6px 16px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #555;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    z-index: 1;
+  }
+  .category-count {
+    background: #e8e8e8;
+    color: #666;
+    border-radius: 10px;
+    padding: 1px 7px;
+    font-size: 10px;
+    font-weight: 600;
+  }
+
+  .issue-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: start;
+    gap: 8px;
+    padding: 7px 16px;
+    border-bottom: 1px solid #f2f2f2;
+    cursor: pointer;
+    transition: background 0.1s;
+  }
+  .issue-row:hover { background: #f7f9ff; }
+  .issue-row:hover .issue-path { color: #18a0fb; }
+
+  .issue-left { min-width: 0; }
+  .issue-path {
+    font-size: 11px;
+    color: #888;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: color 0.1s;
+  }
+  .issue-property {
+    font-size: 12px;
+    font-weight: 500;
+    color: #1e1e1e;
+    margin-top: 1px;
+  }
+
+  /* ── Variable suggestions ── */
+  .issue-suggestions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 4px;
+  }
+  .suggestion-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: #f0f4ff;
+    color: #3b5bdb;
+    font-size: 10px;
+    font-weight: 500;
+    white-space: nowrap;
+    max-width: 180px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: default;
+  }
+  .suggestion-pill::before {
+    content: "⬡";
+    font-size: 9px;
+    opacity: 0.7;
+    flex-shrink: 0;
+  }
+  .suggestion-overflow {
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: #f0f0f0;
+    color: #888;
+    font-size: 10px;
+    font-weight: 500;
+    cursor: default;
+  }
+
+  .issue-value {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+    font-size: 11px;
+    color: #555;
+    font-family: "SF Mono", "Fira Code", monospace;
+  }
+  .color-swatch {
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    border: 1px solid rgba(0,0,0,0.1);
+    flex-shrink: 0;
+  }
+
+  /* ── All-clear ── */
+  .all-clear {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    color: #1a9e56;
+    font-weight: 600;
+  }
+  .all-clear .icon { font-size: 36px; }
+  .all-clear .sub { font-size: 11px; color: #888; font-weight: 400; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h2>Variable Auditor</h2>
+  <div class="header-actions">
+    <button class="btn-scan" id="scanBtn">Scan Page</button>
+    <button class="btn-close" id="closeBtn">Close</button>
+  </div>
+</div>
+
+<!-- Initial state -->
+<div class="state visible" id="stateIdle">
+  <div class="empty-state">
+    <div class="icon">🔍</div>
+    <div>Scan the current page to find<br>hard-coded values not using variables.</div>
+    <div class="hint">Checks colors, typography, radii, spacing, opacity, and stroke weight.</div>
+  </div>
+</div>
+
+<!-- Loading state -->
+<div class="state" id="stateLoading">
+  <div class="loading-state">
+    <div class="spinner"></div>
+    Scanning…
+  </div>
+</div>
+
+<!-- Error state -->
+<div class="state" id="stateError">
+  <div class="error-state" id="errorMsg"></div>
+</div>
+
+<!-- All-clear state -->
+<div class="state" id="stateAllClear">
+  <div class="all-clear">
+    <div class="icon">✓</div>
+    <div>No hard-coded values found</div>
+    <div class="sub">Every value is using a variable.</div>
+  </div>
+</div>
+
+<!-- Results state -->
+<div class="state" id="stateResults">
+  <div class="summary" id="summary"></div>
+  <div class="results" id="results"></div>
+</div>
+
+<script>
+  var scanBtn  = document.getElementById("scanBtn");
+  var closeBtn = document.getElementById("closeBtn");
+  var allIssues = [];
+  var activeFilter = null;
+
+  var CATEGORIES = [
+    { key: "color",      label: "Colors",      cls: "chip-color" },
+    { key: "typography", label: "Typography",  cls: "chip-typography" },
+    { key: "radius",     label: "Radius",      cls: "chip-radius" },
+    { key: "spacing",    label: "Spacing",     cls: "chip-spacing" },
+    { key: "opacity",    label: "Opacity",     cls: "chip-opacity" },
+    { key: "stroke",     label: "Stroke",      cls: "chip-stroke" },
+  ];
+
+  var CATEGORY_LABELS = {
+    color:      "Hard-coded Colors",
+    typography: "Hard-coded Typography",
+    radius:     "Hard-coded Corner Radius",
+    spacing:    "Hard-coded Spacing",
+    opacity:    "Hard-coded Opacity",
+    stroke:     "Hard-coded Stroke Weight",
+  };
+
+  // ── State management ──────────────────────────────────────────────────────
+  function showState(id) {
+    ["stateIdle","stateLoading","stateError","stateAllClear","stateResults"].forEach(function(s) {
+      document.getElementById(s).classList.toggle("visible", s === id);
+    });
+  }
+
+  // ── Scan ──────────────────────────────────────────────────────────────────
+  scanBtn.addEventListener("click", function () {
+    showState("stateLoading");
+    scanBtn.disabled = true;
+    parent.postMessage({ pluginMessage: { type: "scan" } }, "*");
+  });
+
+  closeBtn.addEventListener("click", function () {
+    parent.postMessage({ pluginMessage: { type: "close" } }, "*");
+  });
+
+  // ── Receive results ───────────────────────────────────────────────────────
+  window.onmessage = function (event) {
+    var msg = event.data.pluginMessage;
+    if (!msg) return;
+    scanBtn.disabled = false;
+
+    if (msg.type === "error") {
+      document.getElementById("errorMsg").textContent = msg.message;
+      showState("stateError");
+      return;
+    }
+
+    if (msg.type !== "results") return;
+    allIssues = msg.issues || [];
+    activeFilter = null;
+
+    if (allIssues.length === 0) {
+      showState("stateAllClear");
+      return;
+    }
+
+    renderSummary();
+    renderResults();
+    showState("stateResults");
+  };
+
+  // ── Render summary chips ──────────────────────────────────────────────────
+  function renderSummary() {
+    var counts = {};
+    allIssues.forEach(function (i) { counts[i.category] = (counts[i.category] || 0) + 1; });
+
+    var html = '<span class="summary-total">' + allIssues.length + ' issue' + (allIssues.length !== 1 ? 's' : '') + '</span>';
+    CATEGORIES.forEach(function (cat) {
+      if (!counts[cat.key]) return;
+      html += '<span class="chip ' + cat.cls + '" data-cat="' + cat.key + '">'
+            + cat.label + ' <strong>' + counts[cat.key] + '</strong></span>';
+    });
+    var el = document.getElementById("summary");
+    el.innerHTML = html;
+
+    el.querySelectorAll(".chip").forEach(function (chip) {
+      chip.addEventListener("click", function () {
+        var cat = chip.getAttribute("data-cat");
+        activeFilter = activeFilter === cat ? null : cat;
+        el.querySelectorAll(".chip").forEach(function (c) {
+          c.classList.toggle("active", c.getAttribute("data-cat") === activeFilter);
+        });
+        renderResults();
+      });
+    });
+  }
+
+  // ── Render issue list ─────────────────────────────────────────────────────
+  function renderResults() {
+    var visible = activeFilter ? allIssues.filter(function (i) { return i.category === activeFilter; }) : allIssues;
+
+    // Group by category in display order
+    var grouped = {};
+    visible.forEach(function (issue) {
+      if (!grouped[issue.category]) grouped[issue.category] = [];
+      grouped[issue.category].push(issue);
+    });
+
+    var html = "";
+    CATEGORIES.forEach(function (cat) {
+      var group = grouped[cat.key];
+      if (!group || group.length === 0) return;
+
+      html += '<div class="category-header">'
+            + CATEGORY_LABELS[cat.key]
+            + '<span class="category-count">' + group.length + '</span>'
+            + '</div>';
+
+      group.forEach(function (issue) {
+        var isColor = issue.value && issue.value.charAt(0) === "#";
+        var valueHtml = isColor
+          ? '<span class="color-swatch" style="background:' + issue.value.split(" ")[0] + '"></span>'
+            + escHtml(issue.value)
+          : escHtml(issue.value);
+
+        var suggestionsHtml = "";
+        var sugg = issue.suggestions || [];
+        if (sugg.length > 0) {
+          suggestionsHtml += '<div class="issue-suggestions">';
+          var shown = sugg.slice(0, 3);
+          shown.forEach(function (s) {
+            // Show last two path segments for readability; full path in title
+            var parts = s.name.split("/");
+            var label = parts.length > 2 ? parts.slice(-2).join("/") : s.name;
+            suggestionsHtml += '<span class="suggestion-pill" title="' + escHtml(s.name) + '">'
+              + escHtml(label) + '</span>';
+          });
+          if (sugg.length > 3) {
+            suggestionsHtml += '<span class="suggestion-overflow">+' + (sugg.length - 3) + ' more</span>';
+          }
+          suggestionsHtml += '</div>';
+        }
+
+        html += '<div class="issue-row" data-id="' + escHtml(issue.nodeId) + '">'
+              + '<div class="issue-left">'
+              + '<div class="issue-path">' + escHtml(issue.nodePath) + '</div>'
+              + '<div class="issue-property">' + escHtml(issue.property) + '</div>'
+              + suggestionsHtml
+              + '</div>'
+              + '<div class="issue-value">' + valueHtml + '</div>'
+              + '</div>';
+      });
+    });
+
+    var el = document.getElementById("results");
+    el.innerHTML = html;
+
+    el.querySelectorAll(".issue-row").forEach(function (row) {
+      row.addEventListener("click", function () {
+        parent.postMessage({ pluginMessage: { type: "select", nodeId: row.getAttribute("data-id") } }, "*");
+      });
+    });
+  }
+
+  function escHtml(str) {
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+</script>
+</body>
+</html>
